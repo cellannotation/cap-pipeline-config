@@ -22,7 +22,7 @@ Images and settings used:
 | updateprod (loads Neo4j) | 2m35s |
 | **Total** | **26m00s** |
 
-`solr.json` is ready about **12 min** into the build, partway through dumps. The steps after it, which build `pdb.owl`, the Neo4j CSVs and the local Neo4j and Solr instances, aren't needed for `solr.json`.
+That build ran every service. **The default build now stops after dumps**: the Neo4j and local Solr services are behind the `local-check` compose profile (see the [runbook](runbook.md)). So a default build takes **about 23 min**, the time to the end of dumps (22m47s in this build), and `solr.json` is ready about **12 min** in, partway through dumps.
 
 ### Inside dumps
 
@@ -56,6 +56,6 @@ There's no earlier full CAP build left to compare every step with. For a larger 
 
 ## Possible further savings
 
-- **Stop dumps after `solr.json`.** If only `solr.json` is needed, building `pdb.owl` and the Neo4j CSVs costs about 7.5 min, and running Neo4j and updateprod about 3 more. pipeline-dumps always runs `make all` today, so this would need a small change there.
+- **Stop dumps after `solr.json`.** dumps still builds `pdb.owl` and the Neo4j CSVs after `solr.json`, about 7.5 min that `solr.json` doesn't need. pipeline-dumps always runs `make all` today, so this would need a small change there. (The services after dumps are already off by default.)
 - **infer-annotate uniqueFacets** takes 2m53s, against 31s for the nodeLabel run on the same input. It's worth a look.
 - **`make -j` in dumps:** run the independent ROBOT steps at the same time (OBASK performance idea #1).

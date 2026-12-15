@@ -4,11 +4,14 @@ How to run the CAP ontology pipeline from a clean state, get `solr.json`, and pu
 
 ## What the pipeline does
 
-`docker compose up -d` runs these services, each starting when the one before it has finished (`depends_on`):
+`docker compose up -d` runs these services, each starting when the one before it has finished (`depends_on`), and **stops after dumps**, which writes `solr.json`:
 
 ```
 triplestore ─┐
-             └→ collectdata → updatetriplestore → dumps ─┬→ obask-kb → updateprod      (Neo4j KB)
+             └→ collectdata → updatetriplestore → dumps            (default: ends here, solr.json)
+
+only with --profile local-check:
+                                                  dumps ─┬→ obask-kb → updateprod      (Neo4j KB)
                                                          ├→ solr → updatesolr            (local Solr)
                                                          └→ ontology-search              (local search API)
 ```
@@ -19,11 +22,11 @@ triplestore ─┐
 | `collectdata` | `pipeline-collectdata` | Downloads the ontologies in `config/collectdata/vfb_fullontologies.txt` and the slices in `vfb_slices.txt`, merges and cleans them with ROBOT, and writes them as `.owl` and `.ttl.gz` |
 | `updatetriplestore` | `pipeline-updatetriplestore` | Recreates the `cap` repository (`config/updatetriplestore/rdf4j.txt`) and uploads every `.ttl.gz` |
 | `dumps` | `pipeline-dumps` | Runs the SPARQL constructs in `config/dumps/sparql/` against the triplestore, reasons over them, and builds **`solr.json`**, `pdb.owl` and the Neo4j CSVs |
-| `obask-kb`, `updateprod` | `obask-kb`, `pipeline-updateprod` | Local Neo4j (ports 7474/7687), loaded from the CSVs |
-| `solr`, `updatesolr` | `solr:8.11`, `pipeline-updatesolr` | Local Solr (port 8993), loaded from `solr.json` |
-| `ontology-search` | `ontology-search` | Local search API (port 8007) on top of that Solr |
+| `obask-kb`, `updateprod` | `obask-kb`, `pipeline-updateprod` | *(local-check profile)* Local Neo4j (ports 7474/7687), loaded from the CSVs |
+| `solr`, `updatesolr` | `solr:8.11`, `pipeline-updatesolr` | *(local-check profile)* Local Solr (port 8993), loaded from `solr.json` |
+| `ontology-search` | `ontology-search` | *(local-check profile)* Local search API (port 8007) on top of that Solr |
 
-**Only `triplestore`, `collectdata`, `updatetriplestore` and `dumps` are needed for `solr.json`.** The rest builds a local Neo4j and Solr, which are useful for checking the result.
+**Only `triplestore`, `collectdata`, `updatetriplestore` and `dumps` are needed for `solr.json`, so only they run by default.** The services after dumps are behind the `local-check` compose profile. They build a local Neo4j, Solr and search API, which are only needed to try out an index before publishing it. To run them too, add `--profile local-check` to every `docker compose` command, for example `docker compose --profile local-check up -d`.
 
 ## Where things are stored
 
@@ -31,8 +34,8 @@ triplestore ─┐
 |---|---|---|
 | `cap-pipeline-config_obask_data` | `/out` (collectdata, dumps), `/data` (updatetriplestore, updatesolr), `/input` (obask-kb, updateprod) | All pipeline files. See below. |
 | `cap-pipeline-config_triplestore_data` | `/var/rdf4j` (triplestore) | The RDF4J `cap` repository. It's a memory store that is written to disk at shutdown (`TS_SYNC_DELAY=-1`), and it is dropped and rebuilt on every run. |
-| `cap-pipeline-config_solr_data` | `/var/solr` (solr) | The local Solr cores `ontology` and `bdsdump` |
-| *(none)* | `/data` inside `obask-kb` | The Neo4j database has **no volume**. It lives in the container and is lost when the container is removed. |
+| `cap-pipeline-config_solr_data` | `/var/solr` (solr) | *(local-check profile only)* The local Solr cores `ontology` and `bdsdump` |
+| *(none)* | `/data` inside `obask-kb` | *(local-check profile only)* The Neo4j database has **no volume**. It lives in the container and is lost when the container is removed. |
 
 Inside `obask_data`:
 
@@ -44,7 +47,7 @@ Inside `obask_data`:
 | `/dumps/solr.json` | dumps | **The Solr index file**, a JSON array of documents (about 170 MB) |
 | `/dumps/obographs.json` | dumps | The input to `solr.json` |
 | `/dumps/owlery.owl`, `/dumps/pdb.owl` | dumps | The reasoned ontology, and the merged ontology for Neo4j |
-| `/dumps/csv_imports/` | dumps | Neo4j CSVs (`nodes_*.csv`, `relationship_*.csv`) and their load scripts (`transactions/*.neo4j`) |
+| `/dumps/csv_imports/` | dumps | Neo4j CSVs (`nodes_*.csv`, `relationship_*.csv`) and their load scripts (`transactions/*.neo4j`). dumps still builds these (pipeline-dumps always runs all its steps), but nothing uses them unless the `local-check` profile is on. |
 | `/dumps/pipeline_dumps.log` | dumps | Start and end time, in epoch seconds, of each dumps step |
 
 collectdata empties `/out` (everything except `local_ontologies`) at the start of every run, so old files don't survive into a new build even if the volume is kept. To see the volume sizes: `docker system df -v | grep cap-pipeline-config_`.
@@ -52,13 +55,15 @@ collectdata empties `/out` (everything except `local_ontologies`) at the start o
 ## Requirements
 
 - Docker with the compose v2 plugin (`docker compose`).
-- **Memory:** about 48 GB free. The heaviest steps are:
+- **Memory:** about 40 GB free. The heaviest steps are:
   - collectdata, which runs 4 ROBOT jobs at up to 8 GB of heap each (`PARALLEL_JOBS`, `PARALLEL_ROBOT_ARGS`);
   - dumps, which gives ROBOT and owl2neo4jcsv up to 20 GB (`ROBOT_ARGS`);
-  - the triplestore (5 GB) and Neo4j (4 GB), which run alongside.
+  - the triplestore (5 GB), which runs throughout.
+
+  With the `local-check` profile, Neo4j (4 GB) and Solr also run after dumps.
 - **CPU:** collectdata uses about 2 cores per job (8 with the default 4 jobs). The other steps are mostly single-threaded.
 - **Network:** outbound access to `purl.obolibrary.org`, `raw.githubusercontent.com`, `purl.brain-bican.org` and `ghcr.io`.
-- **Free host ports:** 8080, 7474, 7687, 8993, 8007. The containers also have fixed names (`triplestore`, `solr`, `dumps` …), so only one copy of this stack can run on a host at a time.
+- **Free host ports:** 8080 (also 7474, 7687, 8993 and 8007 with the `local-check` profile). The containers also have fixed names (`triplestore`, `solr`, `dumps` …), so only one copy of this stack can run on a host at a time.
 
 ## Run it from scratch
 
@@ -70,7 +75,7 @@ cd cap-pipeline-config
 git pull                                   # latest config
 docker compose pull                        # latest images
 
-docker compose down -v                     # remove the containers AND all three volumes
+docker compose --profile local-check down -v   # remove ALL containers (incl. local-check ones from older runs) AND volumes
 docker compose up -d 2>&1 | tee ~/cap_config_run_$(date +%F).log
 ```
 
@@ -85,22 +90,33 @@ docker compose ps -a                        # each step: Up / Exited (0) / Exite
 docker logs -f --tail 50 dumps              # follow one step
 ```
 
-`solr.json` exists once dumps has passed its `obographs-solr` step, about 12 minutes into the build. The whole build takes about 26 minutes. It is finished when `updateprod` and `updatesolr` show `Exited (0)`.
+`solr.json` exists once dumps has passed its `obographs-solr` step, about 12 minutes into the build. The build is finished when `dumps` shows `Exited (0)`, after about 23 minutes. `triplestore` keeps running afterwards. Stop it with `docker compose down` once you've copied `solr.json` out; leave out `-v` if you might want to look at the files in the volumes.
 
 ### Check the result
 
 ```sh
-docker compose ps -a                        # every one-off step should show Exited (0)
-docker logs updateprod 2>&1 | grep -E "^ERROR|transaction\(s\) failed"
+docker compose ps -a                        # collectdata, updatetriplestore and dumps should show Exited (0)
+```
+
+After copying `solr.json` out (next section), count its documents. It's one JSON list:
+
+```sh
+python3 -c "import json; print(len(json.load(open('solr.json'))))"
+```
+
+The 15 Dec 2026 build gave 109,655 documents. A big drop usually means an ontology failed to download or a SPARQL construct came back empty. Check the collectdata and dumps logs.
+
+**Trying the index locally first (optional):** run the build with `docker compose --profile local-check up -d` instead. That also loads a local Solr (port 8993), Neo4j (7474) and the search API (port 8007, about 3 more minutes):
+
+```sh
 curl -s "localhost:8993/solr/ontology/select?q=*:*&rows=0" | grep -o '"numFound":[0-9]*'
+docker logs updateprod 2>&1 | grep -E "^ERROR|transaction\(s\) failed"
 ```
 
 Reference values from the 15 Dec 2026 build:
 - Solr: 109,655 documents.
 - Neo4j: 110,316 nodes and 339,000 relationships.
 - updateprod: only `relationship_depiction` fails, a known problem (OBASKTools/pipeline-dumps#17). It doesn't affect `solr.json`.
-
-You can try the index through the local search API on port 8007 before publishing.
 
 ## Get `solr.json`
 
@@ -140,7 +156,7 @@ This section lists what the platform's GCP setup already offers. Nothing here ha
 - **The handoff:** one GCS object per environment (see above). An automated run only has to produce `solr.json` and upload it. Then it either triggers the platform's deploy, or runs `solr_index.sh` against the Solr VM itself.
 - **Region:** `us-central1`. Container images live in Artifact Registry at `us-central1-docker.pkg.dev/<project>/docker-images/`.
 - **Compute options:**
-  - **Cloud Build**, which the platform already uses for CI/CD (`E2_HIGHCPU_32`: 32 vCPU but only **32 GB RAM**, 3-hour limit). Its service account already has `storage.admin` on the `cap-<env>-ols` bucket. The memory is the catch: with the defaults the pipeline wants about 48 GB, so run it with fewer collectdata jobs (`PARALLEL_JOBS=2`) and a smaller dumps heap (`ROBOT_ARGS=-Xmx16G`), and test that it still completes.
+  - **Cloud Build**, which the platform already uses for CI/CD (`E2_HIGHCPU_32`: 32 vCPU but only **32 GB RAM**, 3-hour limit). Its service account already has `storage.admin` on the `cap-<env>-ols` bucket. The memory is the catch: with the defaults the pipeline wants about 40 GB, so run it with fewer collectdata jobs (`PARALLEL_JOBS=2`) and a smaller dumps heap (`ROBOT_ARGS=-Xmx16G`), and test that it still completes.
   - **A Compute Engine VM** sized for the job (for example 16 vCPU / 64 GB), started for the run and deleted afterwards. That's the closest match to how the pipeline runs today. Note that the Solr VM (`e2-standard-4`) is too small to run the pipeline.
   - **A Kubernetes Job or CronJob** on the platform's GKE cluster (one large node pool, using workload identity through the `gke-workload` service account), following the existing `embeddings-cron` CronJob. The pipeline is a docker-compose stack, though, so on Kubernetes each service would have to become a container in a Job, with a shared volume. That's more work than the other two options.
 - **Scheduling:** the platform has no Cloud Scheduler, Cloud Run jobs or Workflows set up today. The only scheduled job is a Kubernetes CronJob.
@@ -152,7 +168,7 @@ This section lists what the platform's GCP setup already offers. Nothing here ha
 - **Neo4j has no volume.** That's fine for an automated `solr.json` run, which doesn't need Neo4j at all, but worth knowing.
 
 **Possible savings for an automated run:**
-- **Only run what `solr.json` needs:** `docker compose up -d obask-dumps` starts only the triplestore, collectdata, updatetriplestore and dumps. That skips the Neo4j and local Solr services, about 4 minutes.
+- **Only what `solr.json` needs runs by default.** The Neo4j and local Solr services are behind the `local-check` profile, so an automated `docker compose up -d` already skips them.
 - **Stop dumps after `solr.json`:** dumps itself still builds `pdb.owl` and the Neo4j CSVs, about 7.5 min. Stopping after `solr.json` would need a small change in pipeline-dumps, which always runs `make all` today.
 
-**A possible flow:** start a VM with Docker (or a Cloud Build run with reduced memory settings) → `git clone` this repo → `docker compose up -d obask-dumps` → wait for dumps to exit 0 → check that `solr.json` has a sensible number of documents → `gcloud storage cp` it to the target environment's bucket → trigger the platform deploy, or index the Solr VM directly → delete the VM.
+**A possible flow:** start a VM with Docker (or a Cloud Build run with reduced memory settings) → `git clone` this repo → `docker compose up -d` → wait for dumps to exit 0 → check that `solr.json` has a sensible number of documents → `gcloud storage cp` it to the target environment's bucket → trigger the platform deploy, or index the Solr VM directly → delete the VM.
