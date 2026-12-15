@@ -1,6 +1,10 @@
 version: '3.8'
 
 services:
+  # Only solr.json is needed, and dumps writes it, so a plain "docker compose up -d"
+  # runs triplestore -> collectdata -> updatetriplestore -> dumps and stops there.
+  # The local Neo4j KB, Solr and ontology-search services after dumps are behind the
+  # "local-check" profile: "docker compose --profile local-check up -d" also runs them.
   triplestore:
     image: eclipse/rdf4j-workbench:5.0.2
     container_name: triplestore
@@ -12,6 +16,7 @@ services:
       - triplestore_data:/var/rdf4j
   obask-kb:
     image: ghcr.io/obasktools/obask-kb:latest
+    profiles: ["local-check"]   # off by default; see docs/runbook.md
     container_name: obask-kb
     environment:
       - NEO4J_AUTH=neo4j/neo
@@ -68,6 +73,7 @@ services:
       - obask_data:/out
   obask-updateprod:
     image: ghcr.io/obasktools/pipeline-updateprod:latest
+    profiles: ["local-check"]   # off by default; see docs/runbook.md
     container_name: updateprod
     depends_on:
       obask-kb:
@@ -82,6 +88,7 @@ services:
       - obask_data:/input
   solr:
     image: solr:8.11
+    profiles: ["local-check"]   # off by default; see docs/runbook.md
     container_name: solr
     ports:
      - 8993:8983
@@ -97,6 +104,7 @@ services:
     - "precreate-core ontology; precreate-core bdsdump; exec solr -f"
   obask-updatesolr:
     image: ghcr.io/obasktools/pipeline-updatesolr:latest
+    profiles: ["local-check"]   # off by default; see docs/runbook.md
     container_name: updatesolr
     links:
       - solr
@@ -107,6 +115,7 @@ services:
         condition: service_completed_successfully
   obask-ontology-search:
     image: ghcr.io/obasktools/ontology-search:latest
+    profiles: ["local-check"]   # off by default; see docs/runbook.md
     container_name: ontology-search
     ports:
      - 8007:8007
