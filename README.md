@@ -1,6 +1,9 @@
 # cap-pipeline-config
 Building ontology pipeline configurations for Cell Annotation Platform
 
+- [Runbook](docs/runbook.md): build `solr.json` from scratch, what the Docker volumes hold, publishing to GCS, and notes on automating it on GCP.
+- [Pipeline timing](docs/pipeline_timing.md): how long each step takes.
+
 ## Deployment
 
 ### Auto-deployment
