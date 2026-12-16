@@ -8,4 +8,4 @@ https://raw.githubusercontent.com/kharchenkolab/cap_organ_slim/main/src/results/
 https://raw.githubusercontent.com/cellannotation/cap_ontology/main/capo-base.owl
 http://purl.obolibrary.org/obo/mmusdv.owl
 http://purl.obolibrary.org/obo/hsapdv.owl
-https://purl.brain-bican.org/ontology/dhbao/dhbao.owl
+https://raw.githubusercontent.com/brain-bican/developing_human_brain_atlas_ontology/main/dhbao.owl

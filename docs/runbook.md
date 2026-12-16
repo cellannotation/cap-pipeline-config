@@ -62,7 +62,7 @@ collectdata empties `/out` (everything except `local_ontologies`) at the start o
 
   With the `local-check` profile, Neo4j (4 GB) and Solr also run after dumps.
 - **CPU:** collectdata uses about 2 cores per job (8 with the default 4 jobs). The other steps are mostly single-threaded.
-- **Network:** outbound access to `purl.obolibrary.org`, `raw.githubusercontent.com`, `purl.brain-bican.org` and `ghcr.io`.
+- **Network:** outbound access to `purl.obolibrary.org`, `raw.githubusercontent.com` and `ghcr.io`.
 - **Free host ports:** 8080 (also 7474, 7687, 8993 and 8007 with the `local-check` profile). The containers also have fixed names (`triplestore`, `solr`, `dumps` …), so only one copy of this stack can run on a host at a time.
 
 ## Run it from scratch
